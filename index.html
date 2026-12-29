@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Premium category predictor</title>
+<style>
+  :root{--bg:#eef3f4;--card:#fff;--ink:#14333a;--muted:#587078;--line:#c9d8db;--accent:#0f6e73;--on:#fff;color-scheme:light}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f1f23;--card:#172c31;--ink:#e7f1f2;--muted:#9bb4b9;--line:#31494f;--accent:#5cc4bd;--on:#08211f;color-scheme:dark}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;padding:2rem 1rem}
+  main{max-width:860px;margin:auto}
+  h1{font:600 clamp(1.7rem,5vw,2.5rem)/1.15 Georgia,serif;margin:0 0 .4rem}
+  p.lead{color:var(--muted);margin:0 0 1.5rem}
+  .layout{display:grid;grid-template-columns:1.5fr 1fr;gap:1rem;align-items:start}
+  form,aside{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.4rem}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+  label{display:grid;gap:.3rem;font-weight:600;font-size:.92rem}
+  input,select{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem}
+  .check{display:flex;align-items:center;gap:.6rem;grid-column:1/-1}
+  .check input{width:1.15rem;height:1.15rem;accent-color:var(--accent)}
+  button{grid-column:1/-1;font:600 1rem inherit;font-family:inherit;background:var(--accent);color:var(--on);border:0;border-radius:8px;padding:.85rem;cursor:pointer}
+  button:disabled{opacity:.6;cursor:wait}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  #bmi{font:600 3.5rem/1 Georgia,serif}
+  .scale{position:relative;height:12px;border-radius:6px;margin:1rem 0 .5rem;background:linear-gradient(90deg,#5b8def 0 14%,#2fa36b 14% 40%,#e2a62b 40% 60%,#d1495b 60%)}
+  #mark{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:var(--ink);border-radius:2px;transition:left .2s}
+  #result{border-top:1px solid var(--line);margin-top:1.2rem;padding-top:1rem;overflow-wrap:anywhere}
+  #result strong{display:block;font:600 2rem Georgia,serif;color:var(--accent)}
+  @media (max-width:700px){.layout,.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Insurance premium category</h1>
+  <p class="lead">Fill in your details to see the category the model predicts.</p>
+  <div class="layout">
+    <form id="form">
+      <div class="grid">
+        <label>Age (years)<input name="age" type="number" min="1" max="119" value="30" required></label>
+        <label>Weight (kg)<input name="weight" type="number" min="1" step="any" value="70" required></label>
+        <label>Height (metres)<input name="height" type="number" min="0.5" max="2.5" step="any" value="1.70" required></label>
+        <label>Annual income (lakhs)<input name="income_lpa" type="number" min="0.01" step="any" value="10" required></label>
+        <label>City<input name="city" value="Mumbai" required></label>
+        <label>Occupation
+          <select name="occupation">
+            <option value="private_job">Private job</option>
+            <option value="government_job">Government job</option>
+            <option value="business_owner">Business owner</option>
+            <option value="freelancer">Freelancer</option>
+            <option value="student">Student</option>
+            <option value="retired">Retired</option>
+            <option value="unemployed">Unemployed</option>
+          </select>
+        </label>
+        <label class="check"><input name="smoker" type="checkbox">I smoke</label>
+        <button>Predict category</button>
+      </div>
+    </form>
+    <aside>
+      <div>Your BMI</div>
+      <div id="bmi"></div>
+      <div class="scale"><div id="mark"></div></div>
+      <div id="band"></div>
+      <div id="result" aria-live="polite">Your prediction will appear here.</div>
+    </aside>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const form = $("form"), result = $("result"), button = form.querySelector("button");
+
+  function updateBmi() {
+    const w = Number(form.weight.value), h = Number(form.height.value);
+    const bmi = w > 0 && h > 0 ? w / (h * h) : 0;
+    $("bmi").textContent = bmi ? bmi.toFixed(1) : "–";
+    $("mark").style.left = Math.min(Math.max((bmi - 15) / 25 * 100, 0), 100) + "%";
+    $("band").textContent = !bmi ? "Enter weight and height" :
+      bmi < 18.5 ? "Underweight" : bmi < 25 ? "Healthy range" :
+      bmi < 30 ? "Overweight" : "Obese range";
+  }
+
+  function show(text, value) {
+    result.textContent = text;
+    if (value) {
+      const strong = document.createElement("strong");
+      strong.textContent = value;
+      result.append(strong);
+    }
+  }
+
+  form.addEventListener("input", () => {
+    updateBmi();
+    show("Your prediction will appear here.");
+  });
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const payload = {
+      age: Number(form.age.value),
+      weight: Number(form.weight.value),
+      height: Number(form.height.value),
+      income_lpa: Number(form.income_lpa.value),
+      smoker: form.smoker.checked,
+      city: form.city.value.trim(),
+      occupation: form.occupation.value
+    };
+    button.disabled = true;
+    show("Predicting...");
+    try {
+      const response = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const category = data.predicted_category ?? data;
+        show("Predicted category", typeof category === "object" ? JSON.stringify(category) : category);
+      } else if (response.status === 422) {
+        const data = await response.json();
+        show("Check these inputs: " + data.detail.map(d => d.loc.at(-1) + " (" + d.msg + ")").join(", "));
+      } else {
+        show("The server failed (status " + response.status + "). Check the Uvicorn terminal.");
+      }
+    } catch {
+      show("Can't reach the API. Check that Uvicorn is running.");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  updateBmi();
+</script>
+</body>
+</html>
